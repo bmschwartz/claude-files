@@ -12,6 +12,7 @@ Stdlib only — no pip dependencies.
 Usage:
     learnings.py [--home DIR] [--lock-timeout SECONDS] paths
     learnings.py list [--status S] --json
+    learnings.py match PATH ...   (repo-relative paths, existing or planned)
     learnings.py new --draft FILE
     learnings.py recur ID --draft FILE [--round-dir R] [--scope GLOB ...]
     learnings.py index
@@ -42,7 +43,15 @@ from learnings_store import (
     write_atomic,
 )
 from learnings_promotions import Pending, Plan, apply_fingerprint, merge3, plan_apply, plan_promotion
-from learnings_text import new_learning_text, next_learning_id, parse_frontmatter, record_recurrence, render_index
+from learnings_text import (
+    learning_priority,
+    new_learning_text,
+    next_learning_id,
+    parse_frontmatter,
+    record_recurrence,
+    render_index,
+    scope_patterns,
+)
 
 WRITE_COMMANDS = {"new", "recur", "index", "promote", "apply-promotions"}
 
@@ -99,6 +108,23 @@ def command_list(paths: StorePaths, args) -> str:
         for path, fields, body in read_learnings(paths.learnings_dir)
         if args.status is None or fields.get("status", "active") == args.status
     ], indent=2, default=str)
+
+
+def command_match(paths: StorePaths, args) -> str:
+    if awaiting_migration(paths):
+        return ""
+    matched = [
+        (path, fields)
+        for path, fields, _ in read_learnings(paths.learnings_dir)
+        if fields.get("status", "active") == "active"
+        and any(pattern.match(target) for pattern in scope_patterns(fields) for target in args.paths)
+    ]
+    matched.sort(key=lambda item: learning_priority(item[1]))
+    return "\n".join(
+        f"[{fields.get('id', path.stem)}] {fields.get('title', '')} "
+        f"({fields.get('category', '?')}, {fields.get('severity', '?')}, seen {fields.get('occurrences', 1)}x): {path}"
+        for path, fields in matched
+    )
 
 
 def command_new(paths: StorePaths, args) -> str:
@@ -265,6 +291,7 @@ COMMANDS = {
     "migrate": command_migrate,
     "paths": command_paths,
     "list": command_list,
+    "match": command_match,
     "new": command_new,
     "recur": command_recur,
     "index": command_index,
@@ -282,6 +309,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     listing = commands.add_parser("list")
     listing.add_argument("--status")
     listing.add_argument("--json", action="store_true")
+    match = commands.add_parser("match")
+    match.add_argument("paths", nargs="+")
     new = commands.add_parser("new")
     new.add_argument("--draft", required=True)
     recur = commands.add_parser("recur")

@@ -12,7 +12,7 @@ from unittest import mock
 
 import learnings
 from learnings_store import store_lock, store_paths, write_atomic
-from learnings_text import new_learning_text
+from learnings_text import new_learning_text, set_frontmatter_field
 from prepare_round import checkout_link_warnings
 
 SCRIPTS = Path(__file__).resolve().parent.parent
@@ -150,6 +150,28 @@ class LearningsCliTest(unittest.TestCase):
         self.assertTrue((store / "L-002.md").exists())
         fresh = self.run_cli("list", "--json", cwd=make_checkout(self.root / "fresh"))
         self.assertEqual((fresh.returncode, json.loads(fresh.stdout)), (0, []))
+
+    def test_match_lists_active_learnings_in_scope_most_severe_first(self):
+        self.store.mkdir(parents=True, exist_ok=True)
+        seeds = {
+            "L-001": ("important", "app/**/*.py", "1", "active"),
+            "L-002": ("critical", "app/billing/*.py", "1", "active"),
+            "L-003": ("important", "app/**/*.py", "3", "active"),
+            "L-004": ("critical", "web/**/*.ts", "1", "active"),
+            "L-005": ("critical", "app/**/*.py", "4", "promoted"),
+            "L-006": ("important", "app/**/*.py", "1", "active"),
+        }
+        for learning_id, (severity, scope, occurrences, status) in seeds.items():
+            last_seen = "2026-12-02" if learning_id == "L-006" else "2026-12-01"
+            text = new_learning_text(DRAFT.replace('"app/**/*.py"', f'"{scope}"'), learning_id, last_seen)
+            for key, value in (("severity", severity), ("occurrences", occurrences), ("status", status)):
+                text = set_frontmatter_field(text, key, value)
+            (self.store / f"{learning_id}.md").write_text(text)
+        result = self.run_cli("match", "app/billing/planned_file.py")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        matched_ids = [line.split("]")[0].lstrip("[") for line in result.stdout.splitlines()]
+        self.assertEqual(matched_ids, ["L-002", "L-003", "L-006", "L-001"])
+        self.assertTrue(result.stdout.splitlines()[0].endswith(str(self.store / "L-002.md")))
 
     def test_recur_refuses_crlf_learning_untouched(self):
         self.assertEqual(self.run_cli("new", "--draft", str(self.draft)).returncode, 0)

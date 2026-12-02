@@ -2,6 +2,7 @@
 
 import json
 import re
+from datetime import date
 
 OWNED_KEYS: tuple[str, ...] = (
     "id",
@@ -13,6 +14,8 @@ OWNED_KEYS: tuple[str, ...] = (
     "_staleness_count",
     "promotion_pending",
 )
+SEVERITY_RANK = {"critical": 0, "important": 1}
+ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 LEARNING_FILE = re.compile(r"L-(\d{3,})\.md")
 TOP_LEVEL_KEY = re.compile(r"([A-Za-z_][\w]*):")
 INDEX_HEADER = (
@@ -49,6 +52,21 @@ def glob_regex(pattern: str) -> re.Pattern:
             out += re.escape(pattern[i])
             i += 1
     return re.compile(out + r"\Z")
+
+
+def scope_patterns(fields: dict) -> list[re.Pattern]:
+    scope = fields.get("scope") or []
+    return [glob_regex(glob) for glob in ([scope] if isinstance(scope, str) else scope)]
+
+
+def learning_priority(fields: dict) -> tuple:
+    last_seen = str(fields.get("last_seen", "") or "")
+    return (
+        SEVERITY_RANK.get(str(fields.get("severity", "")).lower(), 9),
+        -int(fields.get("occurrences", 1) or 1),
+        -date.fromisoformat(last_seen).toordinal() if ISO_DATE.fullmatch(last_seen) else 0,
+        str(fields.get("id", "")),
+    )
 
 
 def parse_scalar(raw: str):
