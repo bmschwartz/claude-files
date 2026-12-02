@@ -40,7 +40,7 @@ from learnings_store import (
     store_paths,
     write_atomic,
 )
-from learnings_text import bump_staleness, glob_regex, parse_frontmatter
+from learnings_text import bump_staleness, glob_regex, learning_priority, parse_frontmatter, scope_patterns
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_MODELS = ["composer-2.5", "gpt-5.6-sol-high"]
@@ -78,7 +78,6 @@ DEPENDENCY_MANIFESTS = {
     "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml",
     "go.mod", "go.sum", "Cargo.toml", "Cargo.lock", "Gemfile", "Gemfile.lock",
 }
-SEVERITY_RANK = {"critical": 0, "important": 1}
 TEST_GLOBS = [
     "**/*_test.py", "**/test_*.py", "**/tests/**", "**/test/**", "**/__tests__/**",
     "**/*.test.*", "**/*.spec.*",
@@ -182,10 +181,7 @@ class LearningVerdict:
 def evaluate_learning(
     fields: dict, checkout_files: list[str], default_files: list[str], target_paths: list[str]
 ) -> LearningVerdict:
-    scope = fields.get("scope") or []
-    if isinstance(scope, str):
-        scope = [scope]
-    patterns = [glob_regex(glob) for glob in scope]
+    patterns = scope_patterns(fields)
     live = any(p.match(f) for p in patterns for files in (checkout_files, default_files) for f in files)
     staleness = 0 if live else int(fields.get("_staleness_count", 0) or 0) + 1
     expire = staleness >= STALENESS_LIMIT
@@ -259,11 +255,7 @@ def match_learnings(
             matched.append((fields, path))
     if write and updates:
         write_staleness(learnings_dir, updates, report["warnings"])
-    matched.sort(key=lambda item: (
-        SEVERITY_RANK.get(str(item[0].get("severity", "")).lower(), 9),
-        -int(item[0].get("occurrences", 0) or 0),
-        [-ord(c) for c in str(item[0].get("last_seen", ""))],
-    ))
+    matched.sort(key=lambda item: learning_priority(item[0]))
     report["omitted"] = max(0, len(matched) - LEARNINGS_CAP)
     for fields, path in matched[:LEARNINGS_CAP]:
         learning_id = fields.get("id", path.stem)
