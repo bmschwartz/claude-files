@@ -13,6 +13,7 @@ The key is the model slug with the `-fast` tier and the effort suffix (`-none`, 
 | `gpt-5.6-terra-high`, `gpt-5.6-terra-xhigh-fast` | `gpt-5.6-terra` |
 | `gpt-5.6-sol-high`, `gpt-5.6-sol-xhigh-fast` | `gpt-5.6-sol` |
 | `gemini-3.8-flash-high` | `gemini-3.8-flash` |
+| `gemini-4-argon-medium`, `gemini-4-argon-high` | `gemini-4-argon` |
 | `grok-4.7-high` | `grok-4.7` |
 | `composer-2.5`, `composer-2.5-fast` | `composer-2.5` |
 | internal `deep-reviewer` (alias `opus`) | `opus` |
@@ -36,6 +37,7 @@ order: [task, context, dimensions, severities, output, exploration]  # optional;
 style: markdown                     # optional; xml wraps each section in <id></id> tags
 budget_scale: 0.75                  # optional multiplier on the read budget (default 1)
 budget: none                        # optional; drops the read budget entirely
+tool_call_limit: 80                 # optional hard cap, external reviewers only (see below)
 sources:
   - https://…                       # official vendor guidance only
 ---
@@ -51,6 +53,10 @@ Text placed immediately after the `output` section.
 ```
 
 Section ids: `task`, `context`, `dimensions`, `severities`, `exploration`, `output` (the same ids in the code and plan templates). Only `## before <id>` and `## after <id>` headings are sent to the model; any other `##` heading is documentation. Insert text must not restate or redefine the rubric.
+
+## Read budget versus tool-call limit
+
+The read budget (`budget_scale`, `budget`) is advisory: it is a sentence in the prompt, and some models ignore it. `tool_call_limit` is enforced. `run_reviewers.py` interrupts the agent when it starts one more call than the limit, then resumes the same chat with tools off to write the review (see [external-reviewers.md](../external-reviewers.md)). The prompt also tells the model about the cap. Set it only for a model whose telemetry shows it exploring until the timeout, and base the number on its `_log-*.jsonl` pace and its peers' tool-call counts.
 
 ## Adding or bumping a model
 

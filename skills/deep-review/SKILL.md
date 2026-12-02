@@ -86,10 +86,12 @@ A unified deep-review skill that orchestrates parallel AI reviewers, synthesizes
 | `--review-learnings` | Ask before saving each learning candidate or promoting one to CLAUDE.md (by default all are saved without asking) |
 | `--auto-learn` | No effect: auto-accepting learnings is the default. Still accepted so existing invocations keep working |
 
-**Default external models:** `composer-2.5`, `gpt-5.6-sol-high`
+**Default external models:** `composer-2.5`, `gpt-5.6-sol-high`, `gemini-4-argon-medium`
 
 Each model's prompt comes from its profile in [references/model-profiles/](${CLAUDE_SKILL_DIR}/references/model-profiles/README.md), keyed by the slug without its effort suffix (`gpt-5.6-sol-high` → `gpt-5.6-sol`). When you change a default model or pass a new one with `--models`, add its profile from the vendor's official guidance; until then it runs on the shared baseline and every review shows a warning.
 
+> `gemini-4-argon-medium` was added to the defaults on 2026-10-29 with a hard cap of 80 tool calls (`tool_call_limit` in its profile). Uncapped, argon-medium and argon-high both timed out at 900s that day after 192 and 179 tool calls, re-reading the same files and never starting a review. At the cap, `run_reviewers.py` interrupts the agent and resumes the same chat with tools off to write the review. See the profile's Rationale for the measurements.
+>
 > `gpt-5.6-terra-high` was replaced by `gpt-5.6-sol-high` on 2026-10-02. Sol is GPT-5.6's standard tier (the `gpt-5.6` alias routes to it); its profile copies Terra's family-level guidance without Terra's reduced read budget. Terra's profile stays, so pass it with `--models` when wanted.
 >
 > `grok-4.7-high` was dropped from the defaults on 2026-09-30, as `cursor-grok-4.6-high` was before it. It timed out in all 4 of its runs without starting a review: twice as `grok-4.7-high-fast`, then as `grok-4.7-high` at 480s after 77 tool calls and at 720s after 106. Its profile stays, so pass it with `--models` when wanted.

@@ -43,7 +43,7 @@ from learnings_store import (
 from learnings_text import bump_staleness, glob_regex, learning_priority, parse_frontmatter, scope_patterns
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_MODELS = ["composer-2.5", "gpt-5.6-sol-high"]
+DEFAULT_MODELS = ["composer-2.5", "gpt-5.6-sol-high", "gemini-4-argon-medium"]
 DEFAULT_COUNT = 1
 INTERNAL_MODEL = "opus"
 PROFILES_DIR = SKILL_DIR / "references" / "model-profiles"
@@ -346,6 +346,15 @@ def load_profile(key: str, section_ids: list[str]) -> tuple[dict | None, str | N
             f"PROMPT PROFILE `{key}` has a non-numeric budget_scale: using the shared "
             "baseline prompt."
         )
+    try:
+        tool_call_limit = int(fields.get("tool_call_limit", 0))
+    except (TypeError, ValueError):
+        tool_call_limit = -1
+    if tool_call_limit < 0:
+        return None, (
+            f"PROMPT PROFILE `{key}` has an invalid tool_call_limit: using the shared "
+            "baseline prompt."
+        )
     return {
         "key": key,
         "path": str(path),
@@ -353,24 +362,32 @@ def load_profile(key: str, section_ids: list[str]) -> tuple[dict | None, str | N
         "order": order,
         "style": fields.get("style", "markdown"),
         "budget_scale": None if budget == "none" else scale,
+        "tool_call_limit": tool_call_limit or None,
         "inserts": inserts,
     }, None
 
 
-def read_budget(diff_lines: int | None, scale: float | None) -> str:
-    if scale is None:
-        return ""
-    if diff_lines is None:
-        base = PLAN_BUDGET
-    else:
-        base = next(n for limit, n in BUDGET_TIERS if limit is None or diff_lines <= limit)
-    return (
-        f"For this input, plan on roughly {max(5, round(base * scale))} file reads and "
-        f"searches beyond the input itself. Reviews that run past "
-        f"{REVIEWER_SETTINGS['timeout_seconds'] // 60} minutes are discarded, so if you reach "
-        "that number, write the review with what you have and report anything you could not "
-        "confirm as POTENTIAL."
-    )
+def read_budget(diff_lines: int | None, scale: float | None, tool_call_limit: int | None = None) -> str:
+    parts: list[str] = []
+    if scale is not None:
+        if diff_lines is None:
+            base = PLAN_BUDGET
+        else:
+            base = next(n for limit, n in BUDGET_TIERS if limit is None or diff_lines <= limit)
+        parts.append(
+            f"For this input, plan on roughly {max(5, round(base * scale))} file reads and "
+            f"searches beyond the input itself. Reviews that run past "
+            f"{REVIEWER_SETTINGS['timeout_seconds'] // 60} minutes are discarded, so if you reach "
+            "that number, write the review with what you have and report anything you could not "
+            "confirm as POTENTIAL."
+        )
+    if tool_call_limit:
+        parts.append(
+            f"Your tool calls are capped at {tool_call_limit}: after that your tools are switched "
+            "off and you are asked to write the review from what you have read by then, so spend "
+            "them on the code the review depends on and never read the same file twice."
+        )
+    return " ".join(parts)
 
 
 def render_prompt(sections: dict[str, str], profile: dict | None, values: dict[str, str]) -> str:
@@ -566,7 +583,8 @@ def external_models(args) -> list[str]:
 
 
 def reviewer_tasks(args, round_dir: Path, prompt_paths: dict[str, Path], input_path: Path,
-                   project_root: Path, exclude_dirs: list[str]) -> list[dict]:
+                   project_root: Path, exclude_dirs: list[str],
+                   tool_call_limits: dict[str, int | None]) -> list[dict]:
     return [
         {
             "model": model,
@@ -579,6 +597,8 @@ def reviewer_tasks(args, round_dir: Path, prompt_paths: dict[str, Path], input_p
             "input_path": str(input_path),
             "input_type": "diff" if args.type == "code" else "plan_dir",
             "exclude_dirs": exclude_dirs,
+            **({"tool_call_limit": tool_call_limits[profile_key(model)]}
+               if tool_call_limits.get(profile_key(model)) else {}),
         }
         for model in external_models(args)
         for instance in range(1, args.count + 1)
@@ -748,6 +768,7 @@ def prepare(args) -> dict:
         reviewer_keys.setdefault(profile_key(model), "external")
     prompts: dict[str, str] = {}
     prompt_paths: dict[str, Path] = {}
+    tool_call_limits: dict[str, int | None] = {}
     profile_warnings: list[str] = []
     internal_profile = None
     for key, kind in reviewer_keys.items():
@@ -759,14 +780,21 @@ def prepare(args) -> dict:
                 "key": key,
                 "verified_against": profile["verified_against"] if profile else None,
             }
+        else:
+            tool_call_limits[key] = profile["tool_call_limit"] if profile else None
         prompts[key] = render_prompt(template, profile, {
             "INPUT_PATH": str(input_path),
             "CONTEXT_SECTIONS": context,
-            "READ_BUDGET": read_budget(diff_lines, profile["budget_scale"] if profile else 1.0),
+            "READ_BUDGET": read_budget(
+                diff_lines,
+                profile["budget_scale"] if profile else 1.0,
+                tool_call_limits.get(key),
+            ),
             "DELIVERY": DELIVERY[kind],
         })
         prompt_paths[key] = round_dir / f"_review-prompt-{key}.md"
-    tasks = reviewer_tasks(args, round_dir, prompt_paths, input_path, project_root, exclude_dirs)
+    tasks = reviewer_tasks(args, round_dir, prompt_paths, input_path, project_root, exclude_dirs,
+                           tool_call_limits)
     config_path = round_dir / "_reviewers-config.json"
 
     report.update({
