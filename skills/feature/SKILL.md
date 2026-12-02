@@ -1,182 +1,77 @@
 ---
 name: feature
-description: Orchestrates feature development with TDD + adversarial convergence via autonomous feedback loops. Explores codebase, writes specs, builds test-first, and converges via /deep-review verdicts. Use when the user wants to implement a new feature, says "new feature", "I want to implement", "let's build", or describes functionality to add. Scales by feature tier (Light/Standard/Critical) with configurable autonomy.
+description: Use when the user runs /feature to plan and build a feature, a single ticket, or a stack of tickets, or to resume one that has a CHECKPOINT.md under .claude/docs.
 disable-model-invocation: true
+argument-hint: "[--tier pattern|standard|critical] [--resume <feature dir> [<ticket #>]] [description | ticket | spec path]"
 model: opus
-allowed-tools: Read, Grep, Glob, Write, Edit, Bash(git *, mkdir *, date *)
+allowed-tools: Read, Grep, Glob, Write, Edit, Bash(git status*, git diff*, git log*, git show*, git rev-parse*, git merge-base*, git ls-files*, git branch*, git switch*, mkdir *, date *, python3 *learnings.py*)
 ---
 
-# Feature Development
+# Feature
 
-> **v1.0.0** · Ground-up redesign. Replaces `/new-feature` v3.0.0. Contract-based phases with autonomous feedback loops.
+> **v2.0.0**
 
-## Overview
+## Principles
 
-Orchestrates feature development: **Explore → Design → Implement → Verify → Complete**. Each phase is a contract (receives/produces/invariants) defined in its own file under `phases/`. The orchestrator routes between phases, enforces safety gates, and manages loop limits. Review logic lives in `/deep-review` — this skill calls it and reacts to its verdict.
+- **Research answers what the code can; the user decides the rest.** Never ask the user something a search, a `git log` or a test run would answer.
+- **Process scales with risk.** The tier, not habit, decides how much planning and review a change gets.
+- **The user reads every change** through the walkthrough before any automated review.
+- **The user owns every outward step:** Shortcut tickets, commits, pushes, PRs, PR descriptions, comments, remote database writes. You prepare and draft them; never commit or push.
+- **Lessons become checks.** A finding that recurs is turned into a test, lint or shared helper where possible; prose rules are for judgment calls only.
 
-## Arguments
+## Tiers
 
-```
-/feature $ARGUMENTS
-/feature --autonomy <guided|supervised|autonomous> $ARGUMENTS
-/feature --grill $ARGUMENTS
-/feature --no-grill $ARGUMENTS
-```
+This table is the only place tiers differ. Propose a tier with a one-line reason after Research; the user confirms or changes it. A `--tier` argument counts as confirmed. A change touching anything in the Critical row is Critical unless the user says otherwise.
 
-### Design Interrogation (`--grill`)
+| | Pattern | Standard | Critical |
+|---|---|---|---|
+| **Use for** | Follows a module the user already reviewed, typically tickets 2+ of a stack | New shape: a new endpoint, query or model | Money, migrations and backfills, raw or whole-array writes, auth, anything touching a remote database |
+| **Spec** | None: steps 2 and 3 are skipped | `spec.md`, one `grill-me` pass on open decisions, one spec review | As Standard, plus a second `grill-me` pass on the finished spec |
+| **Deploy steps** | As planned | As planned | Each also says how to roll it back |
+| **Build pause** | End of the ticket | End of the ticket | After every test in the plan |
+| **Review** | Invoke the built-in `code-review` skill (not the `code-review:code-review` plugin) with `medium <base>` | User runs `/deep-review --type code --no-external --verdict-only <base>` | User runs `/deep-review --type code --verdict-only <base>` (external reviewers are its default) |
 
-After Requirements Gathering, `/grill-me` stress-tests the design before architecture begins. Tier defaults:
+## Flow
 
-| Tier | Default | Override |
-|------|---------|----------|
-| **Light** | Skipped | `--grill` to enable |
-| **Standard** | Offered (user chooses) | `--grill` / `--no-grill` |
-| **Critical** | Mandatory | `--no-grill` to skip |
+| Step | File | Ends when |
+|------|------|-----------|
+| 1. Research | [phases/plan.md](${CLAUDE_SKILL_DIR}/phases/plan.md) | **User confirms** size, tier and claims |
+| 2. Decide | [phases/plan.md](${CLAUDE_SKILL_DIR}/phases/plan.md) | **User has answered** every open decision |
+| 3. Spec and plan | [phases/plan.md](${CLAUDE_SKILL_DIR}/phases/plan.md) | **User approves** each spec section, then the spec |
+| 4. Tickets | [phases/plan.md](${CLAUDE_SKILL_DIR}/phases/plan.md) | **User pastes** each ticket's Shortcut id and branch name |
+| 5. Build | [phases/build.md](${CLAUDE_SKILL_DIR}/phases/build.md) | Tests and touched suites pass; **user** has had the tier's pause, and decides any split past ~600 lines |
+| 6. Walkthrough | [phases/review.md](${CLAUDE_SKILL_DIR}/phases/review.md) | **User approves** it |
+| 7. Review | [phases/review.md](${CLAUDE_SKILL_DIR}/phases/review.md) | **User commits**, runs the review where the tier says so, and decides every finding |
+| 8. Hand off | [phases/review.md](${CLAUDE_SKILL_DIR}/phases/review.md) | **User approves** each learning check or rule |
 
-Independent of `--autonomy` — autonomy governs phase transitions and review loops, `--grill` governs design interrogation.
+Bold marks where you stop for the user; everywhere else, keep going. Steps 5 to 8 repeat per ticket. Read a phase file when entering its step.
 
-### Feature Tiers
+## Stacks
 
-Determine tier at the start. When ambiguous, start Light and escalate if complexity emerges.
+Every PR stays near **600 changed lines, tests included**. That is what the reviewer reads. A feature over budget becomes a stack. **Split rules:**
 
-> **Light tier guardrail:** Features touching auth, persistence/schema, external APIs, or security boundaries may NOT be classified as Light without explicit developer justification.
+- Each PR merges and deploys on its own. No code waiting on a caller that a later PR adds.
+- The first PR sets the shape: the contract, shared helpers and one complete slice. Later PRs add slices that copy it.
+- Cut along a seam the contract already has (a response section, a filter, an endpoint), not by layer (models in one PR, the API in the next).
+- Migrations and backfills get their own PR.
+- Each ticket names its dependencies and its line estimate.
 
-| Tier | When | Phases | Review | Default Autonomy |
-|------|------|--------|--------|------------------|
-| **Light** | ≤3 files, no new modules, low risk | Explore → Design → Implement → Complete | `/deep-review --quick` in Complete only | `autonomous` |
-| **Standard** | Typical feature | All phases | Full verify phase with `/deep-review --external` | `supervised` |
-| **Critical** | Security, data model, public API, financial | All phases + mandatory spec adversary | Full verify + tighter cap (2 iterations) | `guided` |
+Then:
 
-### Autonomy Modes
+- Ticket 1 is usually Standard. It sets the shape that later tickets copy, so they are usually Pattern.
+- Each ticket's base is the main branch, or the previous ticket's branch while that PR is unmerged.
+- Run each ticket in its own session: `/feature --resume <feature dir> <ticket #>`. Only the session working a ticket writes its row in `CHECKPOINT.md`.
+- Before the last PR merges, run one review across the whole stack (see [phases/review.md](${CLAUDE_SKILL_DIR}/phases/review.md)).
 
-| Mode | Human Gates | Effect |
-|------|-------------|--------|
-| `guided` | Every phase transition + loop iterations + completion | Maximum oversight |
-| `supervised` | Design approval + verify acceptance | Auto-advance on clean passes |
-| `autonomous` | Design approval only | Auto-converge when only MINOR/POTENTIAL remain |
+## State
 
-> **Guardrail:** CRITICAL findings always block convergence regardless of autonomy mode. Design approval requires human sign-off in all modes.
+Feature files live in `.claude/docs/<YYYY-MM-DD>-<slug>/`: `spec.md` (Standard and Critical), `CHECKPOINT.md` and `walkthroughs/`. They are working files, not part of the PR. Formats: [references/spec-template.md](${CLAUDE_SKILL_DIR}/references/spec-template.md), [references/walkthrough-template.md](${CLAUDE_SKILL_DIR}/references/walkthrough-template.md), [references/checkpoint.md](${CLAUDE_SKILL_DIR}/references/checkpoint.md), [references/shortcut-ticket.md](${CLAUDE_SKILL_DIR}/references/shortcut-ticket.md).
 
----
+- **Decisions** means the spec's Decisions section, or `CHECKPOINT.md`'s when the feature has no spec.
+- **The ticket's plan** means its Work breakdown entry in the spec, or `CHECKPOINT.md`'s Plan section when there is no spec.
 
-## Live Context
-
-- Current branch: !`git branch --show-current 2>/dev/null || echo "detached"`
-- Active breadcrumb: !`grep -r 'feature:' CLAUDE.md 2>/dev/null || echo "none"`
-- Active checkpoints: !`ls .claude/docs/*/CHECKPOINT.md 2>/dev/null || echo "none"`
-
----
-
-## Invariants (apply at all tiers)
-
-- **Spec Supremacy:** Spec > tests > code. Hierarchy never inverts.
-- **Red Before Green:** No implementation without a failing test that demanded it.
-- **Anti-Slop:** First "correct" version assumed to contain hidden debt.
-- **Fresh-Context Review:** Review always uses fresh subagent context — never self-review.
-- **CLAUDE.md breadcrumb:** Always reflects current workflow state. Update on every state transition. Line-level edits only.
-- **CHECKPOINT.md:** Single source of truth for "where am I?" Updated at every phase transition. Overwrite, not append. See [references/checkpoint.md](${CLAUDE_SKILL_DIR}/references/checkpoint.md).
-- **Conditional re-reads:** At phase boundaries, re-read a doc only if recovering from compaction or its content may have changed.
-
----
-
-## Core Flow
-
-```
-Explore → Design ←──────────────────── spec feedback ──┐
-           ↓                                            │
-     [human approves spec]                              │
-           ↓                                            │
-       Implement ──── TDD loop (autonomous) ────────────┤
-           ↓                                            │
-        Verify ──── review-fix loop (autonomous) ───────┘
-           ↓
-       Complete
-```
-
-**Three autonomous loops:**
-
-1. **TDD Loop** (Implement phase): write test → red → implement → green → refactor → next test. No human gate. Safety: max N fix attempts per test.
-2. **Review-Fix Loop** (Verify phase): code → `/deep-review --verdict-only` → fix → re-review → converged. No human gate until cap or stall. Safety: max 3 rounds (2 for Critical), must show improving trend.
-3. **Design Convergence Loop** (Design phase): draft spec → `/deep-review --type spec --verdict-only` → revise → converged. Safety: max 2 rounds, then human gate.
-
----
-
-## Phase Routing
-
-Read the phase contract file for the current phase. Check its receives/produces/invariants. Route to the next phase when the current phase's exit conditions are met.
-
-| Phase | Contract file | Exit condition |
-|-------|--------------|----------------|
-| Explore | [phases/explore.md](${CLAUDE_SKILL_DIR}/phases/explore.md) | Context report produced |
-| Design | [phases/design.md](${CLAUDE_SKILL_DIR}/phases/design.md) | Human approves spec |
-| Implement | [phases/implement.md](${CLAUDE_SKILL_DIR}/phases/implement.md) | All tests pass, all phases complete |
-| Verify | [phases/verify.md](${CLAUDE_SKILL_DIR}/phases/verify.md) | `/deep-review` verdict: CONVERGED (or cap with human acceptance) |
-| Complete | [phases/complete.md](${CLAUDE_SKILL_DIR}/phases/complete.md) | PR ready, retrospective written |
-
-**Light tier:** Skip Verify phase. Run `/deep-review --type code --quick` in Complete instead. If that quick review finds CRITICAL issues, Light tier may **escalate**: the developer chooses between fix-and-rerun-quick, entering full Verify (one-time tier override), or accepting with per-CRITICAL acknowledgement. Escalation to Verify does not reclassify the feature — it runs one Verify cycle and returns to Complete.
-
-**Pre-existing feature path:** If all implementation phases resolve via "behavior pre-existed" with no net code changes, skip Verify → Complete with "feature pre-existed" path.
-
----
-
-## Startup
-
-Read CLAUDE.md for breadcrumbs. If found, handle per [references/checkpoint.md](${CLAUDE_SKILL_DIR}/references/checkpoint.md) resume protocol:
-- **Active breadcrumb:** Ask: Resume (Recommended) | Start fresh | Abandon
-- **Shelved breadcrumb:** Ask: Resume shelved | Start fresh
-- **No breadcrumb:** Clean start → Explore phase
-
----
-
-## Spec Feedback Loop
-
-Triggered when implementation reveals SPEC.md is wrong or incomplete. Can occur during Implement or Verify phases.
-
-1. Stop at current point. Document: spec says X, reality requires Y.
-2. **Significant change** (acceptance criteria, phases, public API, security, scope): new version snapshot, update PLAN.md + CHECKPOINT.md, **hard gate — do not resume without developer approval**. After approval, **resume at the current phase and substep** — do not return to Design. The spec change is applied in place; the current phase continues with the updated spec.
-3. **Minor clarification**: edit in place, log in Iteration Log, proceed.
-4. Default: treat as significant.
-5. **Circuit breaker:** >3 revisions in a single implementation phase (counter resets per phase) → ask developer: continue | re-scope | return to Design.
-6. After spec change in Verify: restart Verify with `--changed-only`.
-
----
-
-## Roles
-
-| Role | Entity | Function |
-|------|--------|----------|
-| **Architect** | Human Developer | Vision, domain expertise, acceptance authority |
-| **Builder** | Claude Code (main context) | Spec, tests, implementation under TDD constraints |
-| **Reviewer** | `/deep-review` skill (fresh context) | Review with structured verdicts |
-
----
-
-## Tool Reference
-
-> **Note:** `Explore` and `Plan` are **built-in Claude Code subagent types** (passed via `subagent_type` parameter to the Agent tool). They are not custom agent files in `agents/`. `Explore` specializes in codebase search/analysis; `Plan` specializes in architecture planning.
-
-| Phase | Tool / Agent | Purpose |
-|-------|-------------|---------|
-| Explore | `Explore` (×2, or ×1 Light) | Pattern + architecture discovery |
-| Explore | `feature-dev:code-explorer` (Standard/Critical) | Deep execution path tracing |
-| Design | `/grill-me` (conditional) | Design interrogation before architecture |
-| Design | `feature-dev:code-architect` or `Plan` (Light) | Architecture blueprint |
-| Design | `Explore` (Critical — mandatory) | Spec adversary (read-only) |
-| Design | `/deep-review --type spec` (optional) | Multi-model spec review |
-| Implement | `Explore` subagent | Anti-slop scan (fresh context) |
-| Verify | `/deep-review --type code --external --verdict-only` | Adversarial review + convergence |
-| Complete | `/deslop-around:deslop-around apply` → `/polish` | Cleanup |
-| Complete | `/deep-review --type code --quick` (Light) or conditional | Post-cleanup review guard |
-
-## Additional Resources
-
-- **Phases:** Read when entering each phase
-  - [phases/explore.md](${CLAUDE_SKILL_DIR}/phases/explore.md)
-  - [phases/design.md](${CLAUDE_SKILL_DIR}/phases/design.md)
-  - [phases/implement.md](${CLAUDE_SKILL_DIR}/phases/implement.md)
-  - [phases/verify.md](${CLAUDE_SKILL_DIR}/phases/verify.md)
-  - [phases/complete.md](${CLAUDE_SKILL_DIR}/phases/complete.md)
-
-- **References:** Read when the situation arises
-  - [references/checkpoint.md](${CLAUDE_SKILL_DIR}/references/checkpoint.md) — CHECKPOINT.md format, breadcrumbs, compaction recovery, resume/shelve/abandon
-  - [references/spec-template.md](${CLAUDE_SKILL_DIR}/references/spec-template.md) — SPEC.md template with TDD additions
+**Startup:**
+- With `--resume <dir> <ticket #>`, read its `CHECKPOINT.md` and continue that ticket from the Step in its row.
+- With `--resume <dir>` alone, continue from the feature's `Step:`; once that is `Tickets`, continue the first ticket whose row isn't `done`.
+- Otherwise run `grep -l "^Status: active" .claude/docs/*/CHECKPOINT.md`. If any match, ask: resume one of them, or start new.
+- Starting new goes to Research.
