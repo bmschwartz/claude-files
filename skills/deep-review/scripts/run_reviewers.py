@@ -14,6 +14,10 @@ dropped; see review_text), and each reviewer's tool calls are kept as a
 compact log (_log-<output stem>.jsonl) and summarised in its result, so a
 timed-out or cut-off reviewer still shows how far it got.
 
+A task with a tool_call_limit is interrupted when it starts one call more
+than the limit, then resumed in the same chat with tools off and told to
+write the review from what it has read.
+
 Launches are staggered to avoid the agent CLI's config-file rename
 race. Timeouts are not retried; only fast failures are. With
 quorum_fraction below 1 (the default is 1: wait for every task),
@@ -50,6 +54,13 @@ DEFAULT_QUORUM_FRACTION = 1.0
 DEFAULT_QUORUM_GRACE_SECONDS = 90
 DEFAULT_LAUNCH_STAGGER_SECONDS = 1.5
 DEFAULT_MIN_OUTPUT_BYTES = 200
+STREAM_LINE_LIMIT = 1 << 28
+WRAP_UP_PROMPT = (
+    "You have used all {limit} of your tool calls, so your tools are now switched off. Do not "
+    "call any tool. Write your complete response now, in the format your instructions asked "
+    "for, from what you have already read, and report anything you could not confirm as "
+    "POTENTIAL."
+)
 TARGET_ARG_KEYS = ("path", "pattern", "query", "command", "globPattern", "targetDirectory", "url")
 
 
@@ -86,6 +97,9 @@ def validate_config(config: dict) -> None:
                 f"Task {i} has unsafe model name: {task['model']!r} "
                 f"(must match {_SAFE_MODEL_RE.pattern})"
             )
+        limit = task.get("tool_call_limit")
+        if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 1):
+            raise ValueError(f"Task {i} has invalid tool_call_limit: {limit!r} (must be a positive integer)")
         output_path = str(Path(task["output_path"]).resolve())
         if output_path in seen_outputs:
             raise ValueError(f"Task {i} has duplicate output_path: {output_path}")
@@ -248,6 +262,72 @@ def write_failure_note(task: dict, heading: str, error: str, telemetry: dict | N
         pass
 
 
+def agent_command(task: dict, *extra: str) -> list[str]:
+    return [
+        "agent", "--print",
+        "--output-format", "stream-json",
+        "--model", task["model"],
+        "--mode", "ask",
+        "--force",
+        "--trust",
+        "--workspace", task["project_root"],
+        *extra,
+    ]
+
+
+async def run_agent(command: list[str], stdin, fout, tool_call_limit: int | None) -> tuple[int, str, str | None, bool]:
+    """Run one agent process, copying its stream-json output to fout.
+
+    With a tool_call_limit, the agent is interrupted as soon as it starts one
+    call more than the limit. SIGINT (unlike SIGKILL) lets the CLI save the
+    chat, so it can be resumed. Returns (returncode, stderr, session_id,
+    limit_reached).
+    """
+    proc = await asyncio.create_subprocess_exec(
+        *command,
+        stdin=stdin,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+        limit=STREAM_LINE_LIMIT,
+    )
+    _running_procs.append(proc)
+    stderr_reader = asyncio.ensure_future(proc.stderr.read())
+    session_id, tool_calls, limit_reached = None, 0, False
+    try:
+        async for line in proc.stdout:
+            fout.write(line)
+            if limit_reached:
+                continue
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            session_id = session_id or event.get("session_id")
+            if tool_call_limit and event.get("type") == "tool_call" and event.get("subtype") == "started":
+                tool_calls += 1
+                if tool_calls > tool_call_limit:
+                    limit_reached = True
+                    try:
+                        os.killpg(proc.pid, signal.SIGINT)
+                    except (ProcessLookupError, PermissionError):
+                        pass
+        await proc.wait()
+        stderr = (await stderr_reader).decode(errors="replace").strip()
+        return proc.returncode, stderr, session_id, limit_reached
+    except (asyncio.TimeoutError, asyncio.CancelledError):
+        kill_process_group(proc)
+        stderr_reader.cancel()
+        try:
+            await asyncio.wait_for(proc.wait(), timeout=5)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            pass
+        raise
+    finally:
+        if proc in _running_procs:
+            _running_procs.remove(proc)
+
+
 async def run_single_reviewer(
     task: dict,
     timeout: int,
@@ -256,6 +336,8 @@ async def run_single_reviewer(
 ) -> dict:
     """Run the agent CLI for a single reviewer task.
 
+    A task with a tool_call_limit that reaches it is resumed in the same chat
+    and told to write the review from what it has; both runs share the timeout.
     Fills `telemetry` in place (also on timeout or cancellation) and returns a
     result dict with status, duration and file_size.
     """
@@ -267,49 +349,36 @@ async def run_single_reviewer(
     raw_path = Path(raw_name)
     start = time.monotonic()
     started_ms = int(time.time() * 1000)
+    limit = task.get("tool_call_limit")
+    limit_reached = False
 
     try:
-        with open(task["review_prompt_path"], "r") as fin, open(raw_path, "w") as fout:
-            proc = await asyncio.create_subprocess_exec(
-                "agent", "--print",
-                "--output-format", "stream-json",
-                "--model", task["model"],
-                "--mode", "ask",
-                "--force",
-                "--trust",
-                "--workspace", task["project_root"],
-                stdin=fin,
-                stdout=fout,
-                stderr=asyncio.subprocess.PIPE,
-                start_new_session=True,
+        with open(task["review_prompt_path"], "r") as fin, open(raw_path, "wb") as fout:
+            returncode, stderr, session_id, limit_reached = await asyncio.wait_for(
+                run_agent(agent_command(task), fin, fout, limit), timeout=timeout,
             )
-            _running_procs.append(proc)
-            try:
-                _, stderr_data = await asyncio.wait_for(
-                    proc.communicate(), timeout=timeout
+            if limit_reached:
+                log(f"{task_label(task)} reached its {limit} tool-call limit; resuming it to write the review")
+                if not session_id:
+                    raise RuntimeError("agent reached its tool-call limit without reporting a session id")
+                returncode, stderr, _, _ = await asyncio.wait_for(
+                    run_agent(
+                        agent_command(task, "--resume", session_id, WRAP_UP_PROMPT.format(limit=limit)),
+                        asyncio.subprocess.DEVNULL, fout, None,
+                    ),
+                    timeout=max(0.0, timeout - (time.monotonic() - start)),
                 )
-            except (asyncio.TimeoutError, asyncio.CancelledError):
-                kill_process_group(proc)
-                try:
-                    await asyncio.wait_for(proc.wait(), timeout=5)
-                except (asyncio.TimeoutError, asyncio.CancelledError):
-                    pass
-                raise
-            finally:
-                if proc in _running_procs:
-                    _running_procs.remove(proc)
     finally:
         summary, result_event, segments = summarize_events(raw_path, log_path, task, started_ms)
         telemetry.clear()
         telemetry.update(summary)
+        if limit_reached:
+            telemetry["tool_call_limit_reached"] = limit
         raw_path.unlink(missing_ok=True)
 
     duration = time.monotonic() - start
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"agent exited with code {proc.returncode}: "
-            f"{stderr_data.decode(errors='replace').strip()}"
-        )
+    if returncode != 0:
+        raise RuntimeError(f"agent exited with code {returncode}: {stderr}")
     if result_event is None:
         raise RuntimeError("agent exited without a result event")
     if result_event.get("is_error") or result_event.get("subtype") != "success":
