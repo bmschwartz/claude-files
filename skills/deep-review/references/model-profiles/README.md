@@ -13,7 +13,6 @@ The key is the model slug with the `-fast` tier and the effort suffix (`-none`, 
 | `gpt-5.6-terra-high`, `gpt-5.6-terra-xhigh-fast` | `gpt-5.6-terra` |
 | `gpt-5.6-sol-high`, `gpt-5.6-sol-xhigh-fast` | `gpt-5.6-sol` |
 | `gemini-3.8-flash-high` | `gemini-3.8-flash` |
-| `gemini-4-argon-medium`, `gemini-4-argon-high` | `gemini-4-argon` |
 | `grok-4.7-high` | `grok-4.7` |
 | `composer-2.5`, `composer-2.5-fast` | `composer-2.5` |
 | internal `deep-reviewer` (alias `opus`) | `opus` |

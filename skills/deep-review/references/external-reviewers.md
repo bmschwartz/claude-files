@@ -19,13 +19,13 @@ Detect host: Cursor when `CURSOR_CONVERSATION_ID` is set or the Task tool is ava
 - `--count <N>`: instances per model (default 1)
 
 **Default models** (valid for both Task `model` and `agent --model`):
-`composer-2.5`, `gpt-5.6-sol-high`, `gemini-4-argon-medium`
+`composer-2.5`, `gpt-5.6-sol-high`
 
-`gemini-4-argon-medium` was added on 2026-10-29 with `tool_call_limit: 80` (see below). The Task backend on Cursor cannot enforce the cap, so argon there relies on the prompt alone.
+`gemini-4-argon-medium` was dropped on 2026-12-07 as not useful enough, and its profile deleted.
 
 `gpt-5.6-terra-high` was replaced by `gpt-5.6-sol-high` on 2026-10-02. Its profile stays, so pass it with `--models` when wanted.
 
-`grok-4.7-high` was dropped from the defaults on 2026-09-30 after timing out in all 4 of its runs, as `cursor-grok-4.6-high` was before it. `gemini-3.8-flash-high` was dropped the same day after repeated timeouts and a provider connection error. Pass either with `--models` when wanted. On 2026-10-29 the grok-4.7 profile got `tool_call_limit: 60` for a trial; it stays out of the defaults until capped runs finish. As with argon, the Cursor Task backend can't enforce the cap.
+`grok-4.7-high` was dropped from the defaults on 2026-09-30 after timing out in all 4 of its runs, as `cursor-grok-4.6-high` was before it. `gemini-3.8-flash-high` was dropped the same day after repeated timeouts and a provider connection error. Pass either with `--models` when wanted. On 2026-10-29 the grok-4.7 profile got `tool_call_limit: 60` for a trial; it stays out of the defaults until capped runs finish. The Cursor Task backend can't enforce the cap.
 
 Each model's prompt is rendered from its profile in [model-profiles/](model-profiles/README.md). A model without a profile runs on the shared baseline prompt, and `prepare_round.py` reports a `profile_warnings` entry for it.
 

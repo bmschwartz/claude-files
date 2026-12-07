@@ -27,8 +27,8 @@ Applies at every stage: brainstorming and plans, implementer subagents, /simplif
 
 - Variables name the thing in domain terms (`unread_conversation_ids`), never `data`, `result`, `res`, `obj` or a single letter, including in loops and comprehensions.
 - Use the word the repo already uses for a concept. Don't add a synonym.
-- Functions say what they return or do (`get_jobpost_or_none`, `iso_timestamp_at`), with no leading underscore. Booleans read as questions (`is_archived`, `has_unread`).
-- Test helpers that take bare numbers are keyword-only (`def stored_at(*, hour, minute=0)`) and called by keyword (`stored_at(hour=12)`).
+- Functions say what they return or do, with no leading underscore. Use a verb when the function gets, creates or checks something (`get_jobpost_or_none`, `get_kept_suggestions`, `create_answer_document`, `check_jobs`), including when the name is a field or attribute holding that function (`create_artifact`). Nouns are for the things themselves: classes, constants and values. Booleans read as questions (`is_archived`, `has_unread`).
+- Test helpers and one-line local helpers may keep a noun phrase (`stored_at`, `iso_timestamp_at`, `snapshot_of`). Test helpers that take bare numbers are keyword-only (`def stored_at(*, hour, minute=0)`) and called by keyword (`stored_at(hour=12)`).
 - Inline a helper of a line or two, even at the cost of some duplication. Keep a helper only when it's substantial or widely reused.
 
 ### Write high-impact tests only

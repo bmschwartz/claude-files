@@ -86,11 +86,11 @@ A unified deep-review skill that orchestrates parallel AI reviewers, synthesizes
 | `--review-learnings` | Ask before saving each learning candidate or promoting one to CLAUDE.md (by default all are saved without asking) |
 | `--auto-learn` | No effect: auto-accepting learnings is the default. Still accepted so existing invocations keep working |
 
-**Default external models:** `composer-2.5`, `gpt-5.6-sol-high`, `gemini-4-argon-medium`
+**Default external models:** `composer-2.5`, `gpt-5.6-sol-high`
 
 Each model's prompt comes from its profile in [references/model-profiles/](${CLAUDE_SKILL_DIR}/references/model-profiles/README.md), keyed by the slug without its effort suffix (`gpt-5.6-sol-high` → `gpt-5.6-sol`). When you change a default model or pass a new one with `--models`, add its profile from the vendor's official guidance; until then it runs on the shared baseline and every review shows a warning.
 
-> `gemini-4-argon-medium` was added to the defaults on 2026-10-29 with a hard cap of 80 tool calls (`tool_call_limit` in its profile). Uncapped, argon-medium and argon-high both timed out at 900s that day after 192 and 179 tool calls, re-reading the same files and never starting a review. At the cap, `run_reviewers.py` interrupts the agent and resumes the same chat with tools off to write the review. See the profile's Rationale for the measurements.
+> `gemini-4-argon-medium` was dropped on 2026-12-07 after Ben judged its reviews not particularly useful; its profile was deleted with it. It had been a default since 2026-10-29 with an 80-tool-call cap.
 >
 > `gpt-5.6-terra-high` was replaced by `gpt-5.6-sol-high` on 2026-10-02. Sol is GPT-5.6's standard tier (the `gpt-5.6` alias routes to it); its profile copies Terra's family-level guidance without Terra's reduced read budget. Terra's profile stays, so pass it with `--models` when wanted.
 >
