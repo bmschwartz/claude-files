@@ -43,7 +43,7 @@ from learnings_store import (
 from learnings_text import bump_staleness, glob_regex, learning_priority, parse_frontmatter, scope_patterns
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_MODELS = ["composer-2.5", "gpt-5.6-sol-high"]
+DEFAULT_MODELS = ["composer-2.5", "gpt-6.2-sol-high"]
 DEFAULT_COUNT = 1
 INTERNAL_MODEL = "opus"
 PROFILES_DIR = SKILL_DIR / "references" / "model-profiles"

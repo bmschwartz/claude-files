@@ -86,10 +86,12 @@ A unified deep-review skill that orchestrates parallel AI reviewers, synthesizes
 | `--review-learnings` | Ask before saving each learning candidate or promoting one to CLAUDE.md (by default all are saved without asking) |
 | `--auto-learn` | No effect: auto-accepting learnings is the default. Still accepted so existing invocations keep working |
 
-**Default external models:** `composer-2.5`, `gpt-5.6-sol-high`
+**Default external models:** `composer-2.5`, `gpt-6.2-sol-high`
 
-Each model's prompt comes from its profile in [references/model-profiles/](${CLAUDE_SKILL_DIR}/references/model-profiles/README.md), keyed by the slug without its effort suffix (`gpt-5.6-sol-high` → `gpt-5.6-sol`). When you change a default model or pass a new one with `--models`, add its profile from the vendor's official guidance; until then it runs on the shared baseline and every review shows a warning.
+Each model's prompt comes from its profile in [references/model-profiles/](${CLAUDE_SKILL_DIR}/references/model-profiles/README.md), keyed by the slug without its effort suffix (`gpt-6.2-sol-high` → `gpt-6.2-sol`). When you change a default model or pass a new one with `--models`, add its profile from the vendor's official guidance; until then it runs on the shared baseline and every review shows a warning.
 
+> `gpt-5.6-sol-high` was replaced by `gpt-6.2-sol-high` on 2026-12-14. GPT-6.2 Sol is OpenAI's current price-performance tier (1.05M context, 922k max input), and `agent models` now lists the GPT-6, 6.1, 6.2 and 6.3 families. OpenAI publishes no prompting guidance for GPT-6.2 or for Sol, so its profile is the shared baseline. Sol's 5.6 `order` and output-length insert were NOT carried over: the first came from the GPT-5.6 family guide, and the second is contradicted by 6.2-sol's own telemetry — on one diff on 2026-12-14 it wrote 19.7k and 22.5k bytes against 5.6-sol's 10.6k and 7.1k, and it is the longest external reviewer in this repo (median 21.1k, n=4) rather than the shortest. `gpt-5.6-sol`'s profile stays, so pass it with `--models` when wanted.
+>
 > `gemini-4-argon-medium` was dropped on 2026-12-07 after Ben judged its reviews not particularly useful; its profile was deleted with it. It had been a default since 2026-10-29 with an 80-tool-call cap.
 >
 > `gpt-5.6-terra-high` was replaced by `gpt-5.6-sol-high` on 2026-10-02. Sol is GPT-5.6's standard tier (the `gpt-5.6` alias routes to it); its profile copies Terra's family-level guidance without Terra's reduced read budget. Terra's profile stays, so pass it with `--models` when wanted.

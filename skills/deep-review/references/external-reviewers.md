@@ -19,7 +19,9 @@ Detect host: Cursor when `CURSOR_CONVERSATION_ID` is set or the Task tool is ava
 - `--count <N>`: instances per model (default 1)
 
 **Default models** (valid for both Task `model` and `agent --model`):
-`composer-2.5`, `gpt-5.6-sol-high`
+`composer-2.5`, `gpt-6.2-sol-high`
+
+`gpt-5.6-sol-high` was replaced by `gpt-6.2-sol-high` on 2026-12-14. Its profile stays, so pass it with `--models` when wanted. `gpt-6.2-sol` runs on the shared baseline prompt by design: OpenAI publishes no prompting guidance for GPT-6.2 or for Sol, and 5.6-sol's ordering and output-length insert were version-specific.
 
 `gemini-4-argon-medium` was dropped on 2026-12-07 as not useful enough, and its profile deleted.
 

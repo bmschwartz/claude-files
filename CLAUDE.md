@@ -88,3 +88,9 @@ These are mine to do. Only a request in my current message authorizes one, and i
 - Give every dispatch a time budget ("finish within about 8 minutes") and a report cap ("under 25 lines: commands and one-line results").
 - Implementers run only covering tests.
 - If the code is done and an agent is still writing its report, stop it and run the checks yourself.
+
+### `/simplify` and review-fix rounds
+
+- Default, with no argument: collect the findings, dedup them, and ask me which to apply (AskUserQuestion, multi-select) before changing any file. Don't apply the "obvious" ones first. `--dry-run`, `--show` and "ask first" mean the same thing; take them and carry on.
+- `--fix`: skip the question and apply every finding, then report what changed in one list.
+- This is the default for every `/simplify` run in every repo, even when the argument says nothing.
